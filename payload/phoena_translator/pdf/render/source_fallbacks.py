@@ -13,6 +13,7 @@ from pathlib import Path
 import fitz
 
 from phoena_translator.pdf.model import PageExtraction, PdfAudit, SkipReason
+from phoena_translator.pdf.render.primitives import _save_pdf_compact
 from phoena_translator.pdf.text_shape import _collapsed_plain_text
 from phoena_translator.pdf.translate.numeric_guard import PDF_DELIVERED_ELEMENT_WARNINGS
 
@@ -254,7 +255,7 @@ def _replace_pdf_pages_with_source(
             dir=directory,
         )
         os.close(fd)
-        output_doc.save(tmp_path, deflate=True, garbage=4, clean=True)
+        _save_pdf_compact(output_doc, tmp_path)
         output_doc.close()
         output_doc = None
         source_doc.close()

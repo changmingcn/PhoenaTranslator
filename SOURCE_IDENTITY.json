@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
-  "package_name": "PhoenaTranslator-20261119b-telegram-notify-reinstall",
-  "version": "2026.11.19b-telegram-notify",
-  "built_at_utc": "2026-11-19T14:50:21+00:00",
-  "source_policy": "release 2026.11.19b-telegram-notify: optional Telegram messages, sent only when both TRANSLATOR_TELEGRAM_BOT_TOKEN and TRANSLATOR_TELEGRAM_CHAT_ID are set; key-state alerts in dual-key mode (primary unusable and switched to backup, restored to primary, both keys unusable; TRANSLATOR_TELEGRAM_KEY_ALERTS, default on), one per state change, throttled per kind by TRANSLATOR_TELEGRAM_MIN_INTERVAL_SECONDS (default 1800) with a held-back state offered again by the next request once the interval allows; one message per finished translation task (TRANSLATOR_TELEGRAM_NOTIFY_DONE, default off) giving success figures or a failure class and the recorded error, at most 300 characters; TRANSLATOR_TELEGRAM_LABEL and TRANSLATOR_TELEGRAM_DISABLE; plain text, background send, 10 s timeout, no retry, a failed send logs one warning and never touches the task, no token in logs; the installer asks an optional Telegram question and a reinstall keeps LLM_*, OPENAI_*, CLAUDE_*, ANTHROPIC_*, TRANSLATOR_LLM_PROVIDER and TRANSLATOR_TELEGRAM_* lines; without the Telegram variables behaviour is unchanged; no new runtime dependency; prompts and caches unchanged",
-  "active_release": "/opt/phoena-translator/releases/release-2026.11.19b-telegram-notify",
+  "package_name": "PhoenaTranslator-20261211-linear-compaction-reinstall",
+  "version": "2026.12.11-linear-compaction",
+  "built_at_utc": "2026-12-11T05:18:35+00:00",
+  "source_policy": "release 2026.12.11-linear-compaction: the final PDF compaction and the source-page splice save no longer run MuPDF's pairwise duplicate search (garbage=4) inside one GIL-holding call; font programs, ToUnicode CMaps and CIDToGIDMap streams that insert_htmlbox copies once per placed element are merged by decoded-content hash in Python, then the file is saved with garbage=2, deflate and clean; on an 827-page job the old step ran past the 1800 s gunicorn worker timeout every time, the worker was killed and the task resumed from cache in an endless loop; output pages, text and rendering unchanged; prompts, caches and configuration unchanged; no new dependency",
+  "active_release": "/opt/phoena-translator/releases/release-2026.12.11-linear-compaction",
   "payload_file_count": 91,
-  "payload_total_bytes": 1295092,
-  "payload_manifest_sha256": "574cbe6b9dd7bd9c7beca7601e7adf64915e1bcc8af076bdb53b3c6e43c2ce91",
-  "prior_deployment_content_aggregate_sha256": "65a25f88ae727de26405f08d4302feb008d2fca35ec778dd9a1eb518564bdd85",
-  "supersedes": "PhoenaTranslator-20261119-llm-key-failover-reinstall (2026.11.19-llm-key-failover)",
+  "payload_total_bytes": 1297850,
+  "payload_manifest_sha256": "b9932b5f8bdd904ba044e56bb3c352c332ab4e9ff26a01744601438c06efa3d5",
+  "prior_deployment_content_aggregate_sha256": "574cbe6b9dd7bd9c7beca7601e7adf64915e1bcc8af076bdb53b3c6e43c2ce91",
+  "supersedes": "PhoenaTranslator-20261119b-telegram-notify-reinstall (2026.11.19b-telegram-notify)",
   "excluded_classes": [
     "credentials and environment files",
     "TLS certificates and private keys",
@@ -18,5 +18,5 @@
     "fonts, audit evidence, backups and Git metadata",
     "tests, test requirements and release tooling (kept in the source repository)"
   ],
-  "validation": "Local regression suite: 2275 passed, 2 skipped (Python 3.13, constraints.txt, PyMuPDF 1.27.2.3), including tests of every translation-stage path with the sign check, the sign proximity check at assembly, stacked table cells, invisible source text, the numeric row spellings, placeholder leaks across whitespace and the page record cleanup, each new condition checked by mutation; on the production host, offline and keyless, six real production jobs run through the real translation stage (with the page that failed the previous release, a retry forced by an untranslated element and a failing retry) and through reassembly: every task completes, no page newly restored to its source against the live release, no internal placeholder token in any text layer, no element recorded twice; six review rounds by two independent reviewers."
+  "validation": "On the production host, offline and keyless, with the real 7 GB htmlbox work file of the 827-page job that looped: font-stream dedupe 41 s (28,576 font-related streams merged into 2,013), save 46 s, 7 GB to 52 MB; all 827 pages identical to the uncompacted file in extracted text and in a 50-dpi render; the same deduped file re-saved with garbage=4 had not finished after 5 minutes. Regression suite on the production host: 2422 passed, 10 skipped (Python 3.13, PyMuPDF 1.27.2.3, CJK font HOME), including two new tests (one font program left after compaction with pixel-identical pages; one font program left after a source-page splice)."
 }

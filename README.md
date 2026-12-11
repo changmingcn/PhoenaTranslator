@@ -16,9 +16,9 @@
 从 [Releases](https://github.com/changmingcn/PhoenaTranslator/releases/latest) 下载安装包和 SHA-256 校验文件，然后在服务器执行：
 
 ```bash
-sha256sum -c PhoenaTranslator-20261119b-telegram-notify-reinstall.tar.gz.sha256
-tar -xzf PhoenaTranslator-20261119b-telegram-notify-reinstall.tar.gz
-cd PhoenaTranslator-20261119b-telegram-notify-reinstall
+sha256sum -c PhoenaTranslator-20261211-linear-compaction-reinstall.tar.gz.sha256
+tar -xzf PhoenaTranslator-20261211-linear-compaction-reinstall.tar.gz
+cd PhoenaTranslator-20261211-linear-compaction-reinstall
 ./install.sh --verify-only   # 可选预检
 sudo ./install.sh
 ```
@@ -83,4 +83,4 @@ http://服务器IP/
 - 重装前后的主机级恢复项目见 `HOST_RESTORE_CHECKLIST.md`
 - `SOURCE_IDENTITY.json` 记录本包对应的生产发布、文件数和内容清单摘要
 
-当前版本：`2026.11.19b-telegram-notify`
+当前版本：`2026.12.11-linear-compaction`

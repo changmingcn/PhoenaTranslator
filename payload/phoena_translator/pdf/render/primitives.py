@@ -874,8 +874,77 @@ def _paint_pdf_vector_ocr_element_background(
     return painted
 
 
+_PDF_FONT_OBJECT_TYPES = frozenset({"/Font", "/FontDescriptor"})
+_PDF_FONT_STREAM_KEYS = ("FontFile", "FontFile2", "FontFile3", "ToUnicode", "CIDToGIDMap")
+_PDF_STREAM_ENCODING_KEYS = frozenset({"Length", "Filter", "DecodeParms", "DL"})
+
+
+def _pdf_canonical_stream_xref(
+    doc: fitz.Document,
+    xref: int,
+    canonical: dict[tuple, int],
+) -> int:
+    """Return the first stream seen with the same decoded bytes and dictionary."""
+    if not doc.xref_is_stream(xref):
+        return xref
+    try:
+        data = doc.xref_stream(xref)
+    except Exception:
+        return xref
+    if data is None:
+        return xref
+    header = tuple(
+        (key, doc.xref_get_key(xref, key))
+        for key in sorted(doc.xref_get_keys(xref))
+        if key not in _PDF_STREAM_ENCODING_KEYS
+    )
+    identity = (header, len(data), hashlib.sha256(data).digest())
+    return canonical.setdefault(identity, xref)
+
+
+def _dedupe_pdf_font_streams(doc: fitz.Document) -> int:
+    """Point font references at one copy of each byte-identical font stream.
+
+    Every ``insert_htmlbox`` call grafts its own copy of the font program and
+    its ToUnicode CMap, so a translated PDF carries one copy per placed
+    element (827 pages: 26k copies, 7 GB).  MuPDF's ``garbage=4`` removes them
+    by comparing objects in pairs inside one C call that holds the GIL; on such
+    a file that call outlasts the gunicorn worker timeout and the worker is
+    killed.  Hashing here is linear and lets other threads run between objects.
+    Returns the number of references moved; the orphaned copies are dropped
+    by the caller's ``garbage`` save.
+    """
+    canonical: dict[tuple, int] = {}
+    resolved: dict[int, int] = {}
+    moved = 0
+    for xref in range(1, doc.xref_length()):
+        if doc.xref_get_key(xref, "Type")[1] not in _PDF_FONT_OBJECT_TYPES:
+            continue
+        for key in _PDF_FONT_STREAM_KEYS:
+            kind, value = doc.xref_get_key(xref, key)
+            if kind != "xref":
+                continue
+            target = int(value.split()[0])
+            if target not in resolved:
+                resolved[target] = _pdf_canonical_stream_xref(doc, target, canonical)
+            if resolved[target] != target:
+                doc.xref_set_key(xref, key, f"{resolved[target]} 0 R")
+                moved += 1
+    return moved
+
+
+def _save_pdf_compact(doc: fitz.Document, path: str) -> None:
+    """Save without duplicate font streams, in time linear in the object count.
+
+    ``garbage=2`` drops unreferenced objects and renumbers; levels 3 and 4 add
+    MuPDF's pairwise duplicate search, which is what made large saves stall.
+    """
+    _dedupe_pdf_font_streams(doc)
+    doc.save(path, deflate=True, garbage=2, clean=True)
+
+
 def _compact_pdf_file_in_place(path: str, task_id: str = "") -> None:
-    """Deduplicate repeated PDF objects after htmlbox incremental writes."""
+    """Drop the font copies that htmlbox incremental writes leave behind."""
     if not path or not os.path.exists(path):
         return
 
@@ -892,7 +961,7 @@ def _compact_pdf_file_in_place(path: str, task_id: str = "") -> None:
         os.close(fd)
 
         doc = fitz.open(path)
-        doc.save(tmp_path, deflate=True, garbage=4, clean=True)
+        _save_pdf_compact(doc, tmp_path)
         doc.close()
         doc = None
 

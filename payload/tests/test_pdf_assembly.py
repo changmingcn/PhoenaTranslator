@@ -559,3 +559,66 @@ def test_reopening_an_encrypted_work_file_with_a_wrong_password_fails(font_path,
     with pytest.raises(RuntimeError, match="PDF密码错误"):
         assembly._assemble_page(page.context, 0)
     assert page.context.out_doc is None
+
+
+def _htmlbox_document(font_path, path, pages=2, boxes=4):
+    doc = fitz.open()
+    archive = fitz.Archive(str(font_path.parent))
+    css = f'@font-face{{font-family:zh;src:url("{font_path.name}");}}*{{font-family:zh;}}'
+    for _ in range(pages):
+        page = doc.new_page()
+        for row in range(boxes):
+            top = 72 + 30 * row
+            page.insert_htmlbox(fitz.Rect(72, top, 400, top + 24), ZH[:8], css=css, archive=archive)
+    doc.save(str(path))
+    doc.close()
+
+
+def _font_program_xrefs(path):
+    with fitz.open(str(path)) as doc:
+        return {
+            int(value.split()[0])
+            for xref in range(1, doc.xref_length())
+            for kind, value in [doc.xref_get_key(xref, "FontFile2")]
+            if kind == "xref"
+        }
+
+
+def _page_samples(path):
+    with fitz.open(str(path)) as doc:
+        return [page.get_pixmap(dpi=72).samples for page in doc]
+
+
+def test_compaction_keeps_one_copy_of_each_htmlbox_font(font_path, tmp_path):
+    from phoena_translator.pdf.render.primitives import _compact_pdf_file_in_place
+
+    work = tmp_path / "work.pdf"
+    _htmlbox_document(font_path, work)
+    before_pixels = _page_samples(work)
+    assert len(_font_program_xrefs(work)) == 8
+
+    _compact_pdf_file_in_place(str(work), "t")
+
+    assert len(_font_program_xrefs(work)) == 1
+    assert _page_samples(work) == before_pixels
+    with fitz.open(str(work)) as doc:
+        assert ZH[:8] in doc[1].get_text().replace("\n", "")
+
+
+def test_source_page_splice_saves_with_one_font_copy(font_path, tmp_path):
+    from phoena_translator.pdf.render.source_fallbacks import _replace_pdf_pages_with_source
+
+    source = tmp_path / "source.pdf"
+    with fitz.open() as doc:
+        for number in range(2):
+            doc.new_page().insert_text((72, 100), f"{SOURCE} {number}")
+        doc.save(str(source))
+    output = tmp_path / "output.pdf"
+    _htmlbox_document(font_path, output)
+
+    assert _replace_pdf_pages_with_source(str(output), str(source), [1]) == [1]
+
+    assert len(_font_program_xrefs(output)) == 1
+    with fitz.open(str(output)) as doc:
+        assert f"{SOURCE} 0" in doc[0].get_text()
+        assert ZH[:8] in doc[1].get_text().replace("\n", "")
