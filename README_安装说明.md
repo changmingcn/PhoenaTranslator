@@ -1,6 +1,6 @@
 # PhoenaTranslator 干净重装包
 
-版本：`2026.12.11-linear-compaction`
+版本：`2026.12.11b-checkpoint-font-merge`
 
 这是当前已修正翻译程序的恢复安装版。它只包含运行所需的程序与依赖文件以及安装元数据（测试保留在源码仓库，不进安装包），不包含任何旧任务、PDF/EPUB、翻译结果、缓存、日志、虚拟环境或密钥。
 
@@ -28,9 +28,9 @@
 先在下载目录校验压缩包（校验文件与压缩包应在同一目录）：
 
 ```bash
-sha256sum -c PhoenaTranslator-20261211-linear-compaction-reinstall.tar.gz.sha256
-tar -xzf PhoenaTranslator-20261211-linear-compaction-reinstall.tar.gz
-cd PhoenaTranslator-20261211-linear-compaction-reinstall
+sha256sum -c PhoenaTranslator-20261211b-checkpoint-font-merge-reinstall.tar.gz.sha256
+tar -xzf PhoenaTranslator-20261211b-checkpoint-font-merge-reinstall.tar.gz
+cd PhoenaTranslator-20261211b-checkpoint-font-merge-reinstall
 # 可选的完整预检（需要系统已装 python3）
 ./install.sh --verify-only
 sudo ./install.sh

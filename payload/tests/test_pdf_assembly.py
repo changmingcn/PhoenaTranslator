@@ -622,3 +622,74 @@ def test_source_page_splice_saves_with_one_font_copy(font_path, tmp_path):
     with fitz.open(str(output)) as doc:
         assert f"{SOURCE} 0" in doc[0].get_text()
         assert ZH[:8] in doc[1].get_text().replace("\n", "")
+
+
+def _checkpointed_pages(font_path, path, pages=3):
+    elements = [_text([72, 100 + 20 * row, 300, 114 + 20 * row]) for row in range(3)]
+    translations = {row: ZH[row * 4 : row * 4 + 8] for row in range(3)}
+    page = Page(font_path, elements, translations, total_pages=pages)
+    for number in range(1, pages):
+        for elem in elements:
+            x0, _, _, y1 = elem["bbox"]
+            page.doc[number].insert_text((x0, y1 - 3), elem["content"], fontsize=9)
+        page.context.page_extractions[number] = {
+            "elements": [dict(elem) for elem in elements],
+            "cached": {str(k): v for k, v in translations.items()},
+        }
+    page.use_work_file(path)
+    for number in range(pages):
+        assembly._assemble_page(page.context, number)
+    assert page.context.out_doc is None
+    return translations
+
+
+def test_page_checkpoints_keep_one_copy_of_each_font_stream(font_path, tmp_path, monkeypatch):
+    merged = tmp_path / "merged.pdf"
+    translations = _checkpointed_pages(font_path, merged)
+    monkeypatch.setattr(assembly, "_merge_page_font_copies", lambda *args: None)
+    plain = tmp_path / "plain.pdf"
+    _checkpointed_pages(font_path, plain)
+
+    assert len(_font_program_xrefs(plain)) == 9
+    assert len(_font_program_xrefs(merged)) == 1
+    assert merged.stat().st_size < plain.stat().st_size / 3
+    assert _page_samples(merged) == _page_samples(plain)
+    with fitz.open(str(merged)) as doc:
+        for number in range(3):
+            text = doc[number].get_text().replace("\n", "")
+            assert all(value in text for value in translations.values())
+        # Copies become empty streams, never freed numbers PyMuPDF cannot read.
+        for xref in range(1, doc.xref_length()):
+            doc.xref_get_key(xref, "Type")
+
+
+def test_kept_font_copy_is_checked_after_the_file_is_renumbered(font_path, tmp_path):
+    from phoena_translator.pdf.render.primitives import _dedupe_pdf_font_streams
+
+    archive = fitz.Archive(str(font_path.parent))
+    css = f'@font-face{{font-family:zh;src:url("{font_path.name}");}}*{{font-family:zh;}}'
+    work = tmp_path / "work.pdf"
+    canonical: dict = {}
+    with fitz.open() as doc:
+        doc.new_page()
+        doc.new_page()
+        for row in range(2):
+            top = 72 + 30 * row
+            doc[0].insert_htmlbox(fitz.Rect(72, top, 400, top + 24), ZH[:8], css=css, archive=archive)
+        assert _dedupe_pdf_font_streams(doc, 1, canonical, blank_duplicates=True) > 0
+        doc.save(str(work), garbage=2)
+    with fitz.open(str(work)) as doc:
+        # After a renumbering save the remembered numbers name other objects.
+        wrong = doc[0].get_contents()[0]
+        stale = {identity: wrong for identity in canonical}
+        floor = doc.xref_length()
+        doc[1].insert_htmlbox(fitz.Rect(72, 72, 400, 96), ZH[:8], css=css, archive=archive)
+        doc[1].insert_htmlbox(fitz.Rect(72, 102, 400, 126), ZH[:8], css=css, archive=archive)
+        assert _dedupe_pdf_font_streams(doc, floor, stale, blank_duplicates=True) > 0
+        assert wrong not in stale.values()
+        assert all(xref >= floor for xref in stale.values())
+        doc.saveIncr()
+    with fitz.open(str(work)) as doc:
+        assert ZH[:8] in doc[1].get_text().replace("\n", "")
+        for xref in _font_program_xrefs(work):
+            assert doc.xref_get_key(xref, "Length1")[0] != "null"

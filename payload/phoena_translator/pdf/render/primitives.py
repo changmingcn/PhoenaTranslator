@@ -877,33 +877,42 @@ def _paint_pdf_vector_ocr_element_background(
 _PDF_FONT_OBJECT_TYPES = frozenset({"/Font", "/FontDescriptor"})
 _PDF_FONT_STREAM_KEYS = ("FontFile", "FontFile2", "FontFile3", "ToUnicode", "CIDToGIDMap")
 _PDF_STREAM_ENCODING_KEYS = frozenset({"Length", "Filter", "DecodeParms", "DL"})
+_PDF_XREF_PATTERN = re.compile(r"(\d+) 0 R")
 
 
-def _pdf_canonical_stream_xref(
-    doc: fitz.Document,
-    xref: int,
-    canonical: dict[tuple, int],
-) -> int:
-    """Return the first stream seen with the same decoded bytes and dictionary."""
-    if not doc.xref_is_stream(xref):
-        return xref
+def _pdf_stream_identity(doc: fitz.Document, xref: int) -> tuple | None:
+    """Dictionary without its encoding keys, plus the decoded bytes' digest."""
     try:
+        if not 0 < xref < doc.xref_length() or not doc.xref_is_stream(xref):
+            return None
         data = doc.xref_stream(xref)
+        if data is None:
+            return None
+        header = tuple(
+            (key, doc.xref_get_key(xref, key))
+            for key in sorted(doc.xref_get_keys(xref))
+            if key not in _PDF_STREAM_ENCODING_KEYS
+        )
     except Exception:
-        return xref
-    if data is None:
-        return xref
-    header = tuple(
-        (key, doc.xref_get_key(xref, key))
-        for key in sorted(doc.xref_get_keys(xref))
-        if key not in _PDF_STREAM_ENCODING_KEYS
-    )
-    identity = (header, len(data), hashlib.sha256(data).digest())
-    return canonical.setdefault(identity, xref)
+        return None
+    return header, len(data), hashlib.sha256(data).digest()
 
 
-def _dedupe_pdf_font_streams(doc: fitz.Document) -> int:
-    """Point font references at one copy of each byte-identical font stream.
+def _pdf_object_type(doc: fitz.Document, xref: int) -> str:
+    try:
+        return doc.xref_get_key(xref, "Type")[1]
+    except Exception:
+        return "null"
+
+
+def _dedupe_pdf_font_streams(
+    doc: fitz.Document,
+    first_xref: int = 1,
+    canonical: dict[tuple, int] | None = None,
+    *,
+    blank_duplicates: bool = False,
+) -> int:
+    """Point font references at one copy of each identical font stream.
 
     Every ``insert_htmlbox`` call grafts its own copy of the font program and
     its ToUnicode CMap, so a translated PDF carries one copy per placed
@@ -911,25 +920,67 @@ def _dedupe_pdf_font_streams(doc: fitz.Document) -> int:
     by comparing objects in pairs inside one C call that holds the GIL; on such
     a file that call outlasts the gunicorn worker timeout and the worker is
     killed.  Hashing here is linear and lets other threads run between objects.
-    Returns the number of references moved; the orphaned copies are dropped
-    by the caller's ``garbage`` save.
+
+    Only font objects numbered ``first_xref`` or above, and the streams they
+    point at from that range, are considered; older objects are left alone.
+    ``canonical`` maps a stream identity to the copy that was kept, and may be
+    carried across incremental checkpoints: an entry is used only after its
+    object is read back with the same identity, so a document rewritten (and
+    renumbered) in between never gets a reference to the wrong object.
+    ``blank_duplicates`` turns copies no object in the range still points at
+    into empty streams, so an incremental save does not write them; they stay
+    numbered objects (a freed number makes PyMuPDF raise on lookup) and a
+    later ``garbage`` save drops them.  Without it the caller's ``garbage``
+    save drops the orphaned copies.  Returns the number of references moved.
     """
-    canonical: dict[tuple, int] = {}
+    if canonical is None:
+        canonical = {}
+    first_xref = max(1, first_xref)
     resolved: dict[int, int] = {}
+    confirmed: set[int] = set()
+    duplicates: set[int] = set()
     moved = 0
-    for xref in range(1, doc.xref_length()):
-        if doc.xref_get_key(xref, "Type")[1] not in _PDF_FONT_OBJECT_TYPES:
+    for xref in range(first_xref, doc.xref_length()):
+        if _pdf_object_type(doc, xref) not in _PDF_FONT_OBJECT_TYPES:
             continue
         for key in _PDF_FONT_STREAM_KEYS:
             kind, value = doc.xref_get_key(xref, key)
             if kind != "xref":
                 continue
             target = int(value.split()[0])
+            if target < first_xref:
+                continue
             if target not in resolved:
-                resolved[target] = _pdf_canonical_stream_xref(doc, target, canonical)
+                resolved[target] = target
+                identity = _pdf_stream_identity(doc, target)
+                if identity is not None:
+                    kept = canonical.get(identity)
+                    if kept is not None and kept != target and (
+                        kept in confirmed or _pdf_stream_identity(doc, kept) == identity
+                    ):
+                        confirmed.add(kept)
+                        resolved[target] = kept
+                    else:
+                        canonical[identity] = target
+                        confirmed.add(target)
             if resolved[target] != target:
                 doc.xref_set_key(xref, key, f"{resolved[target]} 0 R")
+                duplicates.add(target)
                 moved += 1
+    if blank_duplicates and duplicates:
+        referenced: set[int] = set()
+        for xref in range(first_xref, doc.xref_length()):
+            if xref in duplicates:
+                continue
+            try:
+                source = doc.xref_object(xref, compressed=True)
+            except Exception:
+                # An object that cannot be read might point at a copy: blank none.
+                return moved
+            referenced.update(int(number) for number in _PDF_XREF_PATTERN.findall(source))
+        for duplicate in sorted(duplicates - referenced):
+            doc.update_object(duplicate, "<<>>")
+            doc.update_stream(duplicate, b"")
     return moved
 
 

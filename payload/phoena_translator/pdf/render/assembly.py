@@ -43,6 +43,7 @@ from phoena_translator.pdf.render.primitives import (
     _build_pdf_rotated_text_rects,
     _collect_pdf_overlap_redraw_indices,
     _constrain_pdf_htmlbox_rect_ladder_to_neighbors,
+    _dedupe_pdf_font_streams,
     _insert_pdf_htmlbox_at_readable_scale,
     _insert_pdf_rotated_textbox_with_fit,
     _insert_pdf_textbox_with_fit,
@@ -113,6 +114,9 @@ class PDFAssemblyContext:
     trim_process_memory: Callable[[], None]
     # Per-assembly values the figure/table narrowing computes once.
     figure_table_cache: dict[str, Any] = field(default_factory=dict, repr=False)
+    # Font streams kept across HTML-box checkpoints, by identity (see
+    # ``_merge_page_font_copies``).
+    font_stream_canonical: dict[tuple, int] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True)
@@ -2214,6 +2218,8 @@ def _assemble_page(
     pdf_password = context.pdf_password
     assembly_work_path = context.assembly_work_path
     out_doc = context.out_doc
+    checkpointed = context.use_htmlbox and bool(assembly_work_path)
+    first_new_xref = out_doc.xref_length() if checkpointed else 0
     plan = _prepare_page(
         context, page_num, source_groups, refused_seeds, source_elements, net_waived
     )
@@ -2257,7 +2263,8 @@ def _assemble_page(
             )
             raise
 
-    if context.use_htmlbox and assembly_work_path:
+    if checkpointed:
+        _merge_page_font_copies(context, out_doc, first_new_xref)
         out_doc.saveIncr()
         out_doc.close()
         out_doc = None
@@ -2282,6 +2289,34 @@ def _assemble_page(
                 raise
             out_doc = reopened_document
     context.out_doc = out_doc
+
+
+def _merge_page_font_copies(
+    context: PDFAssemblyContext,
+    document: fitz.Document,
+    first_new_xref: int,
+) -> None:
+    """Keep one copy of the font streams this page's HTML boxes grafted.
+
+    Each ``insert_htmlbox`` call embeds the subset font and its ToUnicode CMap
+    again; without this the checkpointed work file grows by every copy (an
+    827-page job reached 7 GB before the final compaction).  A failure here
+    only leaves the copies in place.
+    """
+    try:
+        _dedupe_pdf_font_streams(
+            document,
+            first_new_xref,
+            context.font_stream_canonical,
+            blank_duplicates=True,
+        )
+    except Exception as error:
+        context.logger.warning(
+            "[%s] Could not merge font copies before the page checkpoint: %s: %s",
+            context.task_id,
+            type(error).__name__,
+            error,
+        )
 
 
 _MISSING = object()

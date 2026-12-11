@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
-  "package_name": "PhoenaTranslator-20261211-linear-compaction-reinstall",
-  "version": "2026.12.11-linear-compaction",
-  "built_at_utc": "2026-12-11T05:18:35+00:00",
-  "source_policy": "release 2026.12.11-linear-compaction: the final PDF compaction and the source-page splice save no longer run MuPDF's pairwise duplicate search (garbage=4) inside one GIL-holding call; font programs, ToUnicode CMaps and CIDToGIDMap streams that insert_htmlbox copies once per placed element are merged by decoded-content hash in Python, then the file is saved with garbage=2, deflate and clean; on an 827-page job the old step ran past the 1800 s gunicorn worker timeout every time, the worker was killed and the task resumed from cache in an endless loop; output pages, text and rendering unchanged; prompts, caches and configuration unchanged; no new dependency",
-  "active_release": "/opt/phoena-translator/releases/release-2026.12.11-linear-compaction",
+  "package_name": "PhoenaTranslator-20261211b-checkpoint-font-merge-reinstall",
+  "version": "2026.12.11b-checkpoint-font-merge",
+  "built_at_utc": "2026-12-11T07:45:21+00:00",
+  "source_policy": "release 2026.12.11b-checkpoint-font-merge: HTML-box assembly merges the font programs, ToUnicode CMaps and CIDToGIDMap streams that each insert_htmlbox call grafts before every page checkpoint (saveIncr), so the work file no longer grows by one font copy per placed element (an 827-page job reached 7 GB before the final compaction); copies are matched by dictionary without encoding keys plus a digest of the decoded bytes, a kept copy carried across checkpoints is used only after it is read back with the same identity (a source-page splice rewrites and renumbers the file), and copies no new object still references become empty streams rather than freed numbers; a failure leaves the copies in place; the final compaction of 2026.12.11-linear-compaction is unchanged; output pages, text and rendering unchanged; prompts, caches and configuration unchanged; no new dependency",
+  "active_release": "/opt/phoena-translator/releases/release-2026.12.11b-checkpoint-font-merge",
   "payload_file_count": 91,
-  "payload_total_bytes": 1297850,
-  "payload_manifest_sha256": "b9932b5f8bdd904ba044e56bb3c352c332ab4e9ff26a01744601438c06efa3d5",
-  "prior_deployment_content_aggregate_sha256": "574cbe6b9dd7bd9c7beca7601e7adf64915e1bcc8af076bdb53b3c6e43c2ce91",
-  "supersedes": "PhoenaTranslator-20261119b-telegram-notify-reinstall (2026.11.19b-telegram-notify)",
+  "payload_total_bytes": 1301545,
+  "payload_manifest_sha256": "ef22f9ac02def21b3e34905dfbd69c1694c77260f568e68ba13410af55e74968",
+  "prior_deployment_content_aggregate_sha256": "b9932b5f8bdd904ba044e56bb3c352c332ab4e9ff26a01744601438c06efa3d5",
+  "supersedes": "PhoenaTranslator-20261211-linear-compaction-reinstall (2026.12.11-linear-compaction)",
   "excluded_classes": [
     "credentials and environment files",
     "TLS certificates and private keys",
@@ -18,5 +18,5 @@
     "fonts, audit evidence, backups and Git metadata",
     "tests, test requirements and release tooling (kept in the source repository)"
   ],
-  "validation": "On the production host, offline and keyless, with the real 7 GB htmlbox work file of the 827-page job that looped: font-stream dedupe 41 s (28,576 font-related streams merged into 2,013), save 46 s, 7 GB to 52 MB; all 827 pages identical to the uncompacted file in extracted text and in a 50-dpi render; the same deduped file re-saved with garbage=4 had not finished after 5 minutes. Regression suite on the production host: 2422 passed, 10 skipped (Python 3.13, PyMuPDF 1.27.2.3, CJK font HOME), including two new tests (one font program left after compaction with pixel-identical pages; one font program left after a source-page splice)."
+  "validation": "Offline keyless replay on the production host (model entry points blocked, 0 calls), current release 2026.12.11-linear-compaction against this one, six real jobs: result records, text page by page and a 50-dpi render page by page all equal; peak HTML-box work file 58 MB to 3 MB, 209 MB to 7 MB, 351 MB to 11 MB, and on the 827-page job 6,965 MB to 77 MB with assembly time 8,525 s to 3,646 s. Regression suite on the production host: 2424 passed, 10 skipped (Python 3.13, PyMuPDF 1.27.2.3, CJK font HOME; the skips are two local EPUB books and eight installer tests needing the repository's install.sh), including two new tests (one font program left after three page checkpoints with pixel-identical pages and no freed object numbers; a kept copy whose number names another object after a renumbering save is not used, failing when the read-back check is removed)."
 }
